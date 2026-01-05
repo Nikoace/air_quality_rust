@@ -1,22 +1,21 @@
 use axum::{
     extract::{Query, State},
-    routing::get,
-    Json, Router,
+    Json,
 };
 use tracing::{info, error, debug, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use crate::client::QWeatherClient;
+use crate::clients::qweather::QWeatherClient;
 
 /// API 服务状态
-struct AppState {
-    client: QWeatherClient,
+pub struct AppState {
+    pub client: QWeatherClient,
 }
 
 /// 查询参数
 #[derive(Deserialize)]
 pub struct AirQuery {
-    location: String,
+    pub location: String,
 }
 
 /// 统一的 API 响应结构
@@ -37,29 +36,10 @@ pub struct AirData {
     pub us_level: Option<String>,
     pub us_category: Option<String>,
     pub primary_pollutant: Option<String>,
-    // 可以根据需要添加更多字段
-}
-
-/// 启动 API 服务器
-pub async fn run_server(public_id: String, key_id: String, private_key: String, api_host: String, geo_host: String, port: u16) -> anyhow::Result<()> {
-    let client = QWeatherClient::new(public_id, key_id, private_key, api_host, geo_host);
-    let state = Arc::new(AppState { client });
-
-    let app = Router::new()
-        .route("/air", get(get_air_quality))
-        .layer(tower_http::trace::TraceLayer::new_for_http())
-        .with_state(state);
-
-    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", port)).await?;
-    info!("API 服务器已启动，监听端口: {}", port);
-    info!("访问示例: http://localhost:{}/air?location=北京", port);
-    
-    axum::serve(listener, app).await?;
-    Ok(())
 }
 
 /// 获取空气质量的处理器
-async fn get_air_quality(
+pub async fn get_air_quality(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AirQuery>,
 ) -> Json<ApiResponse<AirData>> {
