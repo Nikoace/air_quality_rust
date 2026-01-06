@@ -1,7 +1,9 @@
 pub mod air;
-pub mod geo;
 pub mod auth;
+pub mod geo;
+pub mod weather;
 
 pub use air::*;
-pub use geo::*;
 pub use auth::*;
+pub use geo::*;
+pub use weather::*;

@@ -1,11 +1,12 @@
+use crate::clients::qweather::QWeatherClient;
+use crate::models::WeatherNow;
 use axum::{
     extract::{Query, State},
     Json,
 };
-use tracing::{info, error, debug, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use crate::clients::qweather::QWeatherClient;
+use tracing::{debug, error, info, warn};
 
 /// API 服务状态
 pub struct AppState {
@@ -44,7 +45,7 @@ pub async fn get_air_quality(
     Query(query): Query<AirQuery>,
 ) -> Json<ApiResponse<AirData>> {
     debug!("收到请求: location={}", query.location);
-    
+
     // 1. 获取位置信息（经纬度）
     let (lat, lon, final_location_id) = if query.location.chars().all(|c| c.is_ascii_digit()) {
         // 如果是数字 ID，先查找经纬度
@@ -54,14 +55,14 @@ pub async fn get_air_quality(
                     if let Some(first) = locations.first() {
                         (first.lat.clone(), first.lon.clone(), first.id.clone())
                     } else {
-                         return Json(ApiResponse {
+                        return Json(ApiResponse {
                             success: false,
                             data: None,
                             error: Some("未找到匹配的城市 ID".to_string()),
                         });
                     }
                 } else {
-                     return Json(ApiResponse {
+                    return Json(ApiResponse {
                         success: false,
                         data: None,
                         error: Some("未找到匹配的城市 ID".to_string()),
@@ -69,7 +70,7 @@ pub async fn get_air_quality(
                 }
             }
             _ => {
-                 return Json(ApiResponse {
+                return Json(ApiResponse {
                     success: false,
                     data: None,
                     error: Some("城市 ID 搜索失败".to_string()),
@@ -82,7 +83,10 @@ pub async fn get_air_quality(
             Ok(loc_res) if loc_res.code == "200" => {
                 if let Some(locations) = loc_res.location {
                     if let Some(first) = locations.first() {
-                        info!("城市搜索成功: query={}, matched={} ({})", query.location, first.name, first.id);
+                        info!(
+                            "城市搜索成功: query={}, matched={} ({})",
+                            query.location, first.name, first.id
+                        );
                         (first.lat.clone(), first.lon.clone(), first.id.clone())
                     } else {
                         return Json(ApiResponse {
@@ -109,18 +113,25 @@ pub async fn get_air_quality(
         }
     };
 
-    debug!("正在获取天气数据: location_id={}, lat={}, lon={}", final_location_id, lat, lon);
-    
+    debug!(
+        "正在获取天气数据: location_id={}, lat={}, lon={}",
+        final_location_id, lat, lon
+    );
+
     // 2. 获取实时空气质量 (使用经纬度)
     match state.client.get_air_now(&lat, &lon).await {
         Ok(air_res) => {
             // 查找 US EPA 标准的数据
-            let us_index = air_res.indexes.as_ref().and_then(|indexes| {
-                indexes.iter().find(|i| i.code == "us-epa")
-            });
+            let us_index = air_res
+                .indexes
+                .as_ref()
+                .and_then(|indexes| indexes.iter().find(|i| i.code == "us-epa"));
 
             if let Some(idx) = us_index {
-                info!("空气质量数据获取成功: location_id={}, us_aqi={:?}", final_location_id, idx.aqi);
+                info!(
+                    "空气质量数据获取成功: location_id={}, us_aqi={:?}",
+                    final_location_id, idx.aqi
+                );
                 Json(ApiResponse {
                     success: true,
                     data: Some(AirData {
@@ -135,22 +146,28 @@ pub async fn get_air_quality(
             } else {
                 // 如果没有 us-epa，尝试找第一个
                 if let Some(first_idx) = air_res.indexes.as_ref().and_then(|i| i.first()) {
-                     info!("未找到 US EPA 数据，使用默认数据: {}, aqi={:?}", first_idx.name, first_idx.aqi);
-                     Json(ApiResponse {
+                    info!(
+                        "未找到 US EPA 数据，使用默认数据: {}, aqi={:?}",
+                        first_idx.name, first_idx.aqi
+                    );
+                    Json(ApiResponse {
                         success: true,
                         data: Some(AirData {
                             location_id: final_location_id,
                             us_aqi: first_idx.aqi,
                             us_level: first_idx.level.clone(),
                             us_category: first_idx.category.clone(),
-                             primary_pollutant: first_idx.primary_pollutant.as_ref().map(|p| p.name.clone()),
+                            primary_pollutant: first_idx
+                                .primary_pollutant
+                                .as_ref()
+                                .map(|p| p.name.clone()),
                         }),
                         error: None,
                     })
                 } else {
                     warn!("未找到任何空气质量数据");
-                     Json(ApiResponse {
-                        success: true, 
+                    Json(ApiResponse {
+                        success: true,
                         data: None,
                         error: Some("未找到空气质量指数数据".to_string()),
                     })
@@ -164,6 +181,146 @@ pub async fn get_air_quality(
                 data: None,
                 error: Some(format!("请求失败: {}", e)),
             })
-        },
+        }
+    }
+}
+
+/// 获取实时天气的处理器
+///
+/// 该接口用于获取指定位置的实时天气数据（Grid Weather Now）。
+///
+/// # 参数
+///
+/// * `state` - 共享的应用状态，包含 QWeatherClient 实例
+/// * `query` - 查询参数，包含 `location` (城市名称或 ID)
+///
+/// # 返回值
+///
+/// 返回 JSON 格式的 `ApiResponse`，其中 `data` 字段包含 `WeatherNow` 结构体。
+///
+/// # 示例
+///
+/// GET /weather?location=Beijing
+/// GET /weather?location=101010100
+pub async fn get_weather(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AirQuery>,
+) -> Json<ApiResponse<WeatherNow>> {
+    debug!("收到天气请求: location={}", query.location);
+
+    // 1. 获取位置信息（经纬度），复用 lookup 逻辑
+    // TODO: Extract this location lookup logic into a shared helper method on AppState or State
+    let (lat, lon, final_location_id) = if query.location.chars().all(|c| c.is_ascii_digit()) {
+        // ID lookup
+        match state.client.lookup_location(&query.location).await {
+            Ok(loc_res) if loc_res.code == "200" => {
+                if let Some(locations) = loc_res.location {
+                    if let Some(first) = locations.first() {
+                        (first.lat.clone(), first.lon.clone(), first.id.clone())
+                    } else {
+                        return Json(ApiResponse {
+                            success: false,
+                            data: None,
+                            error: Some("未找到匹配的城市 ID".to_string()),
+                        });
+                    }
+                } else {
+                    return Json(ApiResponse {
+                        success: false,
+                        data: None,
+                        error: Some("未找到匹配的城市 ID".to_string()),
+                    });
+                }
+            }
+            _ => {
+                return Json(ApiResponse {
+                    success: false,
+                    data: None,
+                    error: Some("城市 ID 搜索失败".to_string()),
+                })
+            }
+        }
+    } else {
+        // Name lookup
+        match state.client.lookup_location(&query.location).await {
+            Ok(loc_res) if loc_res.code == "200" => {
+                if let Some(locations) = loc_res.location {
+                    if let Some(first) = locations.first() {
+                        info!(
+                            "城市搜索成功: query={}, matched={} ({})",
+                            query.location, first.name, first.id
+                        );
+                        (first.lat.clone(), first.lon.clone(), first.id.clone())
+                    } else {
+                        return Json(ApiResponse {
+                            success: false,
+                            data: None,
+                            error: Some("未找到匹配的城市".to_string()),
+                        });
+                    }
+                } else {
+                    return Json(ApiResponse {
+                        success: false,
+                        data: None,
+                        error: Some("未找到匹配的城市".to_string()),
+                    });
+                }
+            }
+            _ => {
+                return Json(ApiResponse {
+                    success: false,
+                    data: None,
+                    error: Some("城市搜索失败".to_string()),
+                })
+            }
+        }
+    };
+
+    debug!(
+        "正在获取天气数据: location_id={}, lat={}, lon={}",
+        final_location_id, lat, lon
+    );
+
+    // 2. 获取 Grid Weather Now (需要 lon,lat)
+    // Client method needs "location" string, typically "lon,lat" for grid service
+    let grid_location = format!("{},{}", lon, lat);
+
+    match state.client.get_weather_now(&grid_location).await {
+        Ok(res) if res.code == "200" => {
+            if let Some(now) = res.now {
+                info!(
+                    "天气数据获取成功: location_id={}, temp={:?}",
+                    final_location_id, now.temp
+                );
+                Json(ApiResponse {
+                    success: true,
+                    data: Some(now),
+                    error: None,
+                })
+            } else {
+                warn!("未找到天气数据内容");
+                Json(ApiResponse {
+                    success: true,
+                    data: None,
+                    error: Some("未找到天气数据".to_string()),
+                })
+            }
+        }
+        Ok(res) => {
+            error!("API 返回错误代码: {}", res.code);
+            Json(ApiResponse {
+                success: false,
+                data: None,
+                error: Some(format!("API 错误: {}", res.code)),
+            })
+        }
+        Err(e) => {
+            error!("请求失败: error={}, location_id={}", e, final_location_id);
+            Json(ApiResponse {
+                success: false,
+                data: None,
+                error: Some(format!("请求失败: {}", e)),
+            })
+        }
     }
 }
