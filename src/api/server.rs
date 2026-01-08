@@ -1,4 +1,4 @@
-use crate::api::handlers::{get_air_quality, get_weather, AppState};
+use crate::api::handlers::{get_air_quality, get_sports_suitability, get_weather, AppState};
 use crate::clients::qweather::QWeatherClient;
 use axum::{routing::get, Router};
 use std::sync::Arc;
@@ -19,6 +19,7 @@ pub async fn run_server(
     let app = Router::new()
         .route("/air", get(get_air_quality))
         .route("/weather", get(get_weather))
+        .route("/sports", get(get_sports_suitability))
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state);
 

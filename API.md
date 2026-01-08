@@ -73,6 +73,50 @@ Fetch real-time grid weather data (temperature, wind, etc.) for a specific locat
 }
 ```
 
+### 3. Get Sports Suitability
+Assess whether current weather and air quality conditions are suitable for outdoor sports (Cycling, Running).
+
+- **URL**: `/sports`
+- **Method**: `GET`
+- **Query Parameters**:
+  - `location` (Required): The name of the city (e.g., "Beijing") or QWeather Location ID.
+
+#### Success Response
+**Code**: `200 OK`
+**Content**:
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "sport": "骑自行车",
+      "suitable": true,
+      "reasons": ["天气条件理想，适合运动"]
+    },
+    {
+      "sport": "跑步",
+      "suitable": false,
+      "reasons": ["温度过高 (18.0°C, 建议 ≤15°C)"]
+    }
+  ],
+  "error": null
+}
+```
+
+#### Suitability Rules
+
+**Cycling** (骑自行车):
+- AQI: ≤ 100 (Good/Moderate)
+- Temperature: 10°C - 27°C
+- Wind Speed: ≤ 32 km/h
+- Precipitation: 0 mm
+
+**Running** (跑步):
+- AQI: ≤ 100 (Good/Moderate)
+- Temperature: 5°C - 15°C
+- Wind Speed: ≤ 24 km/h
+- Precipitation: 0 mm
+
 ## Internal Rust Documentation
 To generate and view the internal code documentation:
 ```bash
