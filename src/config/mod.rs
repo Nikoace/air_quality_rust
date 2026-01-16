@@ -1,5 +1,9 @@
-pub mod config;
+//! Configuration module
+//!
+//! This module provides configuration loading from files and environment variables.
 
-pub use config::Settings;
-pub use config::QWeatherSettings;
-pub use config::ServerSettings;
+pub mod settings;
+
+pub use settings::QWeatherSettings;
+pub use settings::ServerSettings;
+pub use settings::Settings;

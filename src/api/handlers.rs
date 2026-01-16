@@ -1,196 +1,60 @@
-use crate::clients::qweather::QWeatherClient;
-use crate::models::{AirQualityResponse, WeatherNow};
+//! HTTP request handlers
+//!
+//! This module contains the HTTP handler functions for the API endpoints.
+
+use crate::api::response::{AirData, ApiResponse};
+use crate::api::state::{AirQuery, AppState};
+use crate::domain::SuitabilityResult;
+use crate::dto::WeatherNow;
+use crate::services::assess_sport_suitability;
 use axum::{
     extract::{Query, State},
     Json,
 };
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, info, warn};
 
-/// API 服务状态
-pub struct AppState {
-    pub client: QWeatherClient,
-}
-
-/// 位置信息
-pub struct LocationInfo {
-    pub lat: String,
-    pub lon: String,
-    pub location_id: String,
-}
-
-impl AppState {
-    /// 根据位置字符串（名称或ID）查找位置信息
-    pub async fn resolve_location(&self, location: &str) -> Result<LocationInfo, ApiResponse<()>> {
-        let is_id = location.chars().all(|c| c.is_ascii_digit());
-
-        match self.client.lookup_location(location).await {
-            Ok(loc_res) if loc_res.code == "200" => {
-                if let Some(locations) = loc_res.location {
-                    if let Some(first) = locations.first() {
-                        if !is_id {
-                            info!(
-                                "城市搜索成功: query={}, matched={} ({})",
-                                location, first.name, first.id
-                            );
-                        }
-                        Ok(LocationInfo {
-                            lat: first.lat.clone(),
-                            lon: first.lon.clone(),
-                            location_id: first.id.clone(),
-                        })
-                    } else {
-                        Err(ApiResponse::<()>::from_error(if is_id {
-                            "未找到匹配的城市 ID".to_string()
-                        } else {
-                            "未找到匹配的城市".to_string()
-                        }))
-                    }
-                } else {
-                    Err(ApiResponse::<()>::from_error(if is_id {
-                        "未找到匹配的城市 ID".to_string()
-                    } else {
-                        "未找到匹配的城市".to_string()
-                    }))
-                }
-            }
-            _ => Err(ApiResponse::<()>::from_error(if is_id {
-                "城市 ID 搜索失败".to_string()
-            } else {
-                "城市搜索失败".to_string()
-            })),
-        }
-    }
-
-    /// 获取实时天气数据
-    pub async fn get_weather_data(
-        &self,
-        location_info: &LocationInfo,
-    ) -> Result<WeatherNow, ApiResponse<()>> {
-        let grid_location = format!("{},{}", location_info.lon, location_info.lat);
-
-        match self.client.get_weather_now(&grid_location).await {
-            Ok(res) if res.code == "200" => {
-                if let Some(now) = res.now {
-                    Ok(now)
-                } else {
-                    Err(ApiResponse::<()>::from_error("未找到天气数据".to_string()))
-                }
-            }
-            Ok(res) => {
-                Err(ApiResponse::<()>::from_error(format!("天气 API 错误: {}", res.code)))
-            }
-            Err(e) => {
-                error!("天气请求失败: error={}, location_id={}", e, location_info.location_id);
-                Err(ApiResponse::<()>::from_error(format!("天气请求失败: {}", e)))
-            }
-        }
-    }
-
-    /// 获取实时空气质量数据
-    pub async fn get_air_quality_data(
-        &self,
-        location_info: &LocationInfo,
-    ) -> Result<AirQualityResponse, ApiResponse<()>> {
-        match self.client.get_air_now(&location_info.lat, &location_info.lon).await {
-            Ok(air_res) => {
-                info!(
-                    "空气质量获取成功: location_id={}",
-                    location_info.location_id
-                );
-                Ok(air_res)
-            }
-            Err(e) => {
-                error!(
-                    "空气质量请求失败: error={}, location_id={}",
-                    e, location_info.location_id
-                );
-                Err(ApiResponse::<()>::from_error(format!("空气质量请求失败: {}", e)))
-            }
-        }
-    }
-}
-
-/// 查询参数
-#[derive(Deserialize)]
-pub struct AirQuery {
-    pub location: String,
-}
-
-/// 统一的 API 响应结构
-#[derive(Serialize)]
-pub struct ApiResponse<T> {
-    pub success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<T>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-impl<T> ApiResponse<T> {
-    pub fn cast_error<U>(self) -> ApiResponse<U> {
-        ApiResponse {
-            success: self.success,
-            data: None,
-            error: self.error,
-        }
-    }
-
-    /// 从错误消息创建错误响应
-    pub fn from_error<U>(message: String) -> ApiResponse<U> {
-        ApiResponse {
-            success: false,
-            data: None,
-            error: Some(message),
-        }
-    }
-
-    /// 创建成功响应
-    pub fn success(data: T) -> Self {
-        Self {
-            success: true,
-            data: Some(data),
-            error: None,
-        }
-    }
-}
-
-/// 空气质量数据响应体
-#[derive(Serialize)]
-pub struct AirData {
-    pub location_id: String,
-    pub us_aqi: Option<f32>,
-    pub us_level: Option<String>,
-    pub us_category: Option<String>,
-    pub primary_pollutant: Option<String>,
-}
-
-/// 获取空气质量的处理器
+/// Get air quality handler
+///
+/// Returns air quality data for the specified location.
+///
+/// # Parameters
+///
+/// * `state` - Shared application state containing QWeatherClient
+/// * `query` - Query parameters containing `location` (city name or ID)
+///
+/// # Returns
+///
+/// JSON `ApiResponse` with `AirData` in the `data` field.
+///
+/// # Example
+///
+/// GET /air?location=Beijing
+/// GET /air?location=101010100
 pub async fn get_air_quality(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AirQuery>,
 ) -> Json<ApiResponse<AirData>> {
-    debug!("收到请求: location={}", query.location);
+    debug!("Received request: location={}", query.location);
 
-    // 1. 获取位置信息（经纬度）
+    // 1. Get location information (coordinates)
     let location_info = match state.resolve_location(&query.location).await {
         Ok(info) => info,
         Err(err) => return Json(err.cast_error()),
     };
 
     debug!(
-        "正在获取天气数据: location_id={}, lat={}, lon={}",
+        "Fetching weather data: location_id={}, lat={}, lon={}",
         location_info.location_id, location_info.lat, location_info.lon
     );
 
-    // 2. 获取实时空气质量
+    // 2. Get real-time air quality
     let air_res = match state.get_air_quality_data(&location_info).await {
         Ok(res) => res,
         Err(err) => return Json(err.cast_error()),
     };
 
-    // 查找 US EPA 标准的数据
+    // Find US EPA standard data
     let us_index = air_res
         .indexes
         .as_ref()
@@ -198,7 +62,7 @@ pub async fn get_air_quality(
 
     if let Some(idx) = us_index {
         info!(
-            "空气质量数据获取成功: location_id={}, us_aqi={:?}",
+            "Air quality data fetch successful: location_id={}, us_aqi={:?}",
             location_info.location_id, idx.aqi
         );
         Json(ApiResponse::success(AirData {
@@ -210,7 +74,7 @@ pub async fn get_air_quality(
         }))
     } else if let Some(first_idx) = air_res.indexes.as_ref().and_then(|i| i.first()) {
         info!(
-            "未找到 US EPA 数据，使用默认数据: {}, aqi={:?}",
+            "US EPA data not found, using default data: {}, aqi={:?}",
             first_idx.name, first_idx.aqi
         );
         Json(ApiResponse::success(AirData {
@@ -218,31 +82,30 @@ pub async fn get_air_quality(
             us_aqi: first_idx.aqi,
             us_level: first_idx.level.clone(),
             us_category: first_idx.category.clone(),
-            primary_pollutant: first_idx
-                .primary_pollutant
-                .as_ref()
-                .map(|p| p.name.clone()),
+            primary_pollutant: first_idx.primary_pollutant.as_ref().map(|p| p.name.clone()),
         }))
     } else {
-        warn!("未找到任何空气质量数据");
-        Json(ApiResponse::<AirData>::from_error("未找到空气质量指数数据".to_string()))
+        warn!("No air quality data found");
+        Json(ApiResponse::<AirData>::from_error(
+            "No air quality index data found".to_string(),
+        ))
     }
 }
 
-/// 获取实时天气的处理器
+/// Get weather handler
 ///
-/// 该接口用于获取指定位置的实时天气数据（Grid Weather Now）。
+/// Returns real-time weather data (Grid Weather Now) for the specified location.
 ///
-/// # 参数
+/// # Parameters
 ///
-/// * `state` - 共享的应用状态，包含 QWeatherClient 实例
-/// * `query` - 查询参数，包含 `location` (城市名称或 ID)
+/// * `state` - Shared application state containing QWeatherClient
+/// * `query` - Query parameters containing `location` (city name or ID)
 ///
-/// # 返回值
+/// # Returns
 ///
-/// 返回 JSON 格式的 `ApiResponse`，其中 `data` 字段包含 `WeatherNow` 结构体。
+/// JSON `ApiResponse` with `WeatherNow` in the `data` field.
 ///
-/// # 示例
+/// # Example
 ///
 /// GET /weather?location=Beijing
 /// GET /weather?location=101010100
@@ -250,24 +113,24 @@ pub async fn get_weather(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AirQuery>,
 ) -> Json<ApiResponse<WeatherNow>> {
-    debug!("收到天气请求: location={}", query.location);
+    debug!("Received weather request: location={}", query.location);
 
-    // 1. 获取位置信息（经纬度）
+    // 1. Get location information (coordinates)
     let location_info = match state.resolve_location(&query.location).await {
         Ok(info) => info,
         Err(err) => return Json(err.cast_error()),
     };
 
     debug!(
-        "正在获取天气数据: location_id={}, lat={}, lon={}",
+        "Fetching weather data: location_id={}, lat={}, lon={}",
         location_info.location_id, location_info.lat, location_info.lon
     );
 
-    // 2. 获取实时天气数据
+    // 2. Get real-time weather data
     match state.get_weather_data(&location_info).await {
         Ok(now) => {
             info!(
-                "天气数据获取成功: location_id={}, temp={:?}",
+                "Weather data fetch successful: location_id={}, temp={:?}",
                 location_info.location_id, now.temp
             );
             Json(ApiResponse::success(now))
@@ -276,41 +139,45 @@ pub async fn get_weather(
     }
 }
 
-/// 获取运动适宜性的处理器
+/// Get sports suitability handler
 ///
-/// 该接口用于判断当前天气和空气质量是否适合户外运动（骑自行车、跑步）。
+/// Returns an evaluation of whether current weather and air quality conditions
+/// are suitable for outdoor sports (cycling, running).
 ///
-/// # 参数
+/// # Parameters
 ///
-/// * `state` - 共享的应用状态，包含 QWeatherClient 实例
-/// * `query` - 查询参数，包含 `location` (城市名称或 ID)
+/// * `state` - Shared application state containing QWeatherClient
+/// * `query` - Query parameters containing `location` (city name or ID)
 ///
-/// # 返回值
+/// # Returns
 ///
-/// 返回 JSON 格式的 `ApiResponse`，其中 `data` 字段包含 `Vec<SuitabilityResult>`。
+/// JSON `ApiResponse` with `Vec<SuitabilityResult>` in the `data` field.
 ///
-/// # 示例
+/// # Example
 ///
 /// GET /sports?location=Beijing
 /// GET /sports?location=101010100
 pub async fn get_sports_suitability(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AirQuery>,
-) -> Json<ApiResponse<Vec<crate::models::SuitabilityResult>>> {
-    debug!("收到运动适宜性请求: location={}", query.location);
+) -> Json<ApiResponse<Vec<SuitabilityResult>>> {
+    debug!(
+        "Received sports suitability request: location={}",
+        query.location
+    );
 
-    // 1. 获取位置信息（经纬度）
+    // 1. Get location information (coordinates)
     let location_info = match state.resolve_location(&query.location).await {
         Ok(info) => info,
         Err(err) => return Json(err.cast_error()),
     };
 
     debug!(
-        "正在获取运动适宜性数据: location_id={}, lat={}, lon={}",
+        "Fetching sports suitability data: location_id={}, lat={}, lon={}",
         location_info.location_id, location_info.lat, location_info.lon
     );
 
-    // 2. 并发获取实时天气和空气质量数据
+    // 2. Concurrently fetch real-time weather and air quality data
     let (weather_result, air_result) = match tokio::try_join!(
         state.get_weather_data(&location_info),
         state.get_air_quality_data(&location_info)
@@ -319,12 +186,11 @@ pub async fn get_sports_suitability(
         Err(err) => return Json(err.cast_error()),
     };
 
-    // 3. 评估运动适宜性
-    let suitability_results =
-        crate::models::assess_sport_suitability(&weather_result, &air_result);
+    // 3. Evaluate sports suitability
+    let suitability_results = assess_sport_suitability(&weather_result, &air_result);
 
     info!(
-        "运动适宜性评估完成: location_id={}, results={:?}",
+        "Sports suitability evaluation complete: location_id={}, results={:?}",
         location_info.location_id, suitability_results
     );
 

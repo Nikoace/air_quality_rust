@@ -1,29 +1,33 @@
+//! Air Quality API Server
+//!
+//! Main entry point for the air quality API service.
+
 use air_quality::{run_server, Settings};
-use tracing::{info, error};
+use tracing::{error, info};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // 初始化日志
+    // Initialize logging
     tracing_subscriber::registry()
         .with(fmt::layer())
         .with(EnvFilter::from_default_env().add_directive(tracing::Level::INFO.into()))
         .init();
 
-    // 加载配置 (优先 config.toml，其次环境变量)
+    // Load configuration (config.toml first, then environment variables)
     let settings = match Settings::new() {
         Ok(s) => s,
         Err(e) => {
-            error!("加载配置失败: {}", e);
-            anyhow::bail!("程序无法启动，请检查配置。");
+            error!("Failed to load configuration: {}", e);
+            anyhow::bail!("Cannot start the program, please check configuration.");
         }
     };
 
-    info!("API 服务正在启动...");
+    info!("API service starting...");
     info!("Public ID: {}", settings.qweather.public_id);
-    info!("服务器端口: {}", settings.server.port);
+    info!("Server port: {}", settings.server.port);
 
-    // 启动 API 服务器
+    // Start API server
     run_server(
         settings.qweather.public_id,
         settings.qweather.key_id,
@@ -31,7 +35,8 @@ async fn main() -> anyhow::Result<()> {
         settings.qweather.api_host,
         settings.qweather.geo_host,
         settings.server.port,
-    ).await?;
+    )
+    .await?;
 
     Ok(())
 }

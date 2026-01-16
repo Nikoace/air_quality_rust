@@ -6,42 +6,42 @@ pub struct Refer {
     pub license: Vec<String>,
 }
 
-/// GeoAPI 城市搜索响应结构体
+/// GeoAPI city search response structure
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LocationResponse {
-    /// API 状态码
+    /// API status code
     pub code: String,
-    /// 搜索到的城市列表
+    /// List of matching cities
     pub location: Option<Vec<Location>>,
-    /// 数据来源信息
+    /// Data source information
     pub refer: Option<Refer>,
 }
 
-/// 城市信息详情
+/// City information details
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Location {
-    /// 城市名称
+    /// City name
     pub name: String,
-    /// 城市 ID
+    /// City ID
     pub id: String,
-    /// 纬度
+    /// Latitude
     pub lat: String,
-    /// 经度
+    /// Longitude
     pub lon: String,
-    /// 该城市上级行政单位
+    /// Parent administrative unit
     pub adm2: String,
-    /// 该城市所属一级行政区域
+    /// First-level administrative region
     pub adm1: String,
-    /// 该城市所属国家
+    /// Country
     pub country: String,
-    /// 时区
+    /// Timezone
     pub tz: String,
-    /// 时差
+    /// UTC offset
     pub utc_offset: String,
-    /// 是否是核心城市
+    /// Daylight saving time flag
     pub is_dst: String,
-    /// 城市类型
+    /// Location type
     #[serde(rename = "type")]
     pub type_field: String,
 }
@@ -50,7 +50,6 @@ pub struct Location {
 mod tests {
     use super::*;
 
-    /// 测试城市搜索响应的解析
     #[test]
     fn test_parse_location() {
         let json = r#"{

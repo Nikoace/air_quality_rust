@@ -1,11 +1,7 @@
-pub mod air;
-pub mod auth;
-pub mod geo;
-pub mod suitability;
-pub mod weather;
-
-pub use air::*;
-pub use auth::*;
-pub use geo::*;
-pub use suitability::*;
-pub use weather::*;
+//! Legacy models module
+//!
+//! This module is retained for backward compatibility.
+//! Most models have been moved to the `dto` and `domain` modules.
+//!
+//! - API response DTOs: `crate::dto`
+//! - Domain models: `crate::domain`

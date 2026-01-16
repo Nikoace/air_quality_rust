@@ -1,9 +1,14 @@
+//! QWeather API client
+//!
+//! This module provides a client for interacting with the QWeather (HeFeng Weather) API.
+
 use crate::auth::AuthManager;
+use crate::dto::{AirQualityResponse, LocationResponse, WeatherNowResponse};
 use crate::error::AppError;
-use crate::models::{AirQualityResponse, LocationResponse, WeatherNowResponse};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use tracing::{debug, error};
 
+/// QWeather API client
 pub struct QWeatherClient {
     auth: AuthManager,
     client: reqwest::Client,
@@ -12,6 +17,7 @@ pub struct QWeatherClient {
 }
 
 impl QWeatherClient {
+    /// Create a new QWeather client
     pub fn new(
         public_id: String,
         key_id: String,
@@ -27,7 +33,7 @@ impl QWeatherClient {
         }
     }
 
-    /// 通过城市名称搜索城市 ID
+    /// Look up city by name or ID
     pub async fn lookup_location(&self, location: &str) -> Result<LocationResponse, AppError> {
         let token = self.auth.generate_jwt()?;
         let url = format!(
@@ -38,7 +44,7 @@ impl QWeatherClient {
         self.send_request(url, token).await
     }
 
-    /// 获取实时空气质量数据
+    /// Get real-time air quality data
     pub async fn get_air_now(&self, lat: &str, lon: &str) -> Result<AirQualityResponse, AppError> {
         let token = self.auth.generate_jwt()?;
         let url = format!(
@@ -49,14 +55,11 @@ impl QWeatherClient {
         self.send_request(url, token).await
     }
 
-    /// 获取实时天气 (Grid Weather Now)
+    /// Get real-time weather (Grid Weather Now)
     pub async fn get_weather_now(&self, location: &str) -> Result<WeatherNowResponse, AppError> {
         let token = self.auth.generate_jwt()?;
         // Endpoint: /v7/grid-weather/now
-        // The API actually defines /v7/grid-weather/now under api.qweather.com for paid/dev but dev version often uses standard endpoints.
         // Based on docs: https://dev.qweather.com/docs/api/weather/grid-weather-now/
-        // URL path: /v7/grid-weather/now
-        // Host should be the api_host (likely devapi.qweather.com or similar configured in host)
         let url = format!(
             "https://{}/v7/grid-weather/now?location={}",
             self.api_host, location
@@ -65,6 +68,7 @@ impl QWeatherClient {
         self.send_request(url, token).await
     }
 
+    /// Send authenticated request to QWeather API
     async fn send_request<T: serde::de::DeserializeOwned>(
         &self,
         url: String,
@@ -76,7 +80,7 @@ impl QWeatherClient {
             HeaderValue::from_str(&format!("Bearer {}", token))?,
         );
 
-        debug!("发送请求至: {}", url);
+        debug!("Sending request to: {}", url);
         let response = self
             .client
             .get(url.clone())
@@ -89,14 +93,14 @@ impl QWeatherClient {
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
             error!(
-                "API 请求失败: status={}, body={}, url={}",
+                "API request failed: status={}, body={}, url={}",
                 status, body, url
             );
             return Err(AppError::ApiRequestFailed(status, body));
         }
 
         let body = response.text().await.map_err(AppError::NetworkError)?;
-        debug!("收到响应: status={}, body={}", status, body);
+        debug!("Received response: status={}, body={}", status, body);
 
         let data = serde_json::from_str(&body).map_err(AppError::JsonError)?;
         Ok(data)

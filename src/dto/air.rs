@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// 新版空气质量 API 响应
+/// New air quality API response
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AirQualityResponse {
@@ -88,8 +88,6 @@ pub struct Station {
     pub name: String,
 }
 
-
-// 简单的单元测试，用于验证 JSON 解析
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,49 +1,49 @@
 use serde::{Deserialize, Serialize};
 
-/// 格点实时天气响应
+/// Grid weather now response
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WeatherNowResponse {
-    /// API 状态码
+    /// API status code
     pub code: String,
-    /// 当前 API 的最近更新时间
+    /// Last update time for the current API
     pub update_time: Option<String>,
-    /// 当前数据的响应式页面，便于嵌入网站或应用
+    /// Responsive page URL for embedding
     pub fx_link: Option<String>,
-    /// 实时天气数据
+    /// Real-time weather data
     pub now: Option<WeatherNow>,
-    /// 数据来源和许可信息
-    pub refer: Option<crate::models::Refer>,
+    /// Data source and license information
+    pub refer: Option<crate::dto::Refer>,
 }
 
-/// 实时天气数据详情
+/// Real-time weather data details
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WeatherNow {
-    /// 数据观测时间
+    /// Observation time
     pub obs_time: Option<String>,
-    /// 温度，默认单位：摄氏度
+    /// Temperature (default: Celsius)
     pub temp: Option<String>,
-    /// 天气状况的图标代码
+    /// Weather icon code
     pub icon: Option<String>,
-    /// 天气状况的文字描述，包括阴晴雨雪等天气状态的描述
+    /// Weather condition description
     pub text: Option<String>,
-    /// 风向360角度
+    /// Wind direction in 360 degrees
     pub wind360: Option<String>,
-    /// 风向
+    /// Wind direction
     pub wind_dir: Option<String>,
-    /// 风力等级
+    /// Wind scale level
     pub wind_scale: Option<String>,
-    /// 风速，公里/小时
+    /// Wind speed (km/h)
     pub wind_speed: Option<String>,
-    /// 相对湿度，百分比数值
+    /// Relative humidity (%)
     pub humidity: Option<String>,
-    /// 过去1小时降水量，默认单位：毫米
+    /// Precipitation in last hour (mm)
     pub precip: Option<String>,
-    /// 大气压强，默认单位：百帕
+    /// Atmospheric pressure (hPa)
     pub pressure: Option<String>,
-    /// 云量，百分比数值
+    /// Cloud cover (%)
     pub cloud: Option<String>,
-    /// 露点温度
+    /// Dew point temperature
     pub dew: Option<String>,
 }

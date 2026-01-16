@@ -1,6 +1,7 @@
 use config::{Config, ConfigError, Environment, File};
 use serde::Deserialize;
 
+/// QWeather API settings
 #[derive(Debug, Deserialize, Clone)]
 pub struct QWeatherSettings {
     pub public_id: String,
@@ -10,11 +11,13 @@ pub struct QWeatherSettings {
     pub geo_host: String,
 }
 
+/// Server settings
 #[derive(Debug, Deserialize, Clone)]
 pub struct ServerSettings {
     pub port: u16,
 }
 
+/// Application settings
 #[derive(Debug, Deserialize, Clone)]
 pub struct Settings {
     pub qweather: QWeatherSettings,
@@ -22,6 +25,7 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Load settings from config files and environment variables
     pub fn new() -> Result<Self, ConfigError> {
         let port = std::env::var("PORT")
             .unwrap_or_else(|_| "3000".to_string())
@@ -29,16 +33,16 @@ impl Settings {
             .unwrap_or(3000);
 
         let mut builder = Config::builder()
-            // 默认配置
+            // Default configuration
             .set_default("server.port", port)?
             .set_default("qweather.api_host", "devapi.qweather.com")?
             .set_default("qweather.geo_host", "geoapi.qweather.com")?
-            // 加载 config.toml (如果存在)
+            // Load config.toml (if exists)
             .add_source(File::with_name("config").required(false))
-            // 加载环境变量 (支持 QWEATHER__QWEATHER__PUBLIC_ID 等嵌套结构)
+            // Load environment variables (supports QWEATHER__QWEATHER__PUBLIC_ID nested structure)
             .add_source(Environment::default().separator("__"));
 
-        // 手动处理 QWEATHER_PUBLIC_ID 和 QWEATHER_PRIVATE_KEY 以保持简洁的命名
+        // Manually handle QWEATHER_PUBLIC_ID and QWEATHER_PRIVATE_KEY for simpler naming
         if let Ok(id) = std::env::var("QWEATHER_PUBLIC_ID") {
             builder = builder.set_override("qweather.public_id", id)?;
         }

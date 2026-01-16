@@ -1,10 +1,15 @@
-use crate::api::handlers::{get_air_quality, get_sports_suitability, get_weather, AppState};
+//! API server setup
+//!
+//! This module contains the server initialization and routing configuration.
+
+use crate::api::handlers::{get_air_quality, get_sports_suitability, get_weather};
+use crate::api::state::AppState;
 use crate::clients::qweather::QWeatherClient;
 use axum::{routing::get, Router};
 use std::sync::Arc;
 use tracing::info;
 
-/// 启动 API 服务器
+/// Start the API server
 pub async fn run_server(
     public_id: String,
     key_id: String,
@@ -24,8 +29,8 @@ pub async fn run_server(
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", port)).await?;
-    info!("API 服务器已启动，监听端口: {}", port);
-    info!("访问示例: http://localhost:{}/air?location=北京", port);
+    info!("API server started, listening on port: {}", port);
+    info!("Example: http://localhost:{}/air?location=Beijing", port);
 
     axum::serve(listener, app).await?;
     Ok(())
